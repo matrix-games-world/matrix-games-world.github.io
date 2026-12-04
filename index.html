@@ -4178,10 +4178,10 @@ async function loadAdminGames(){
         box.innerHTML=names.map(name=>{
             const display=prettyName(name);
             const searchText=(name+" "+display).toLowerCase();
-            return \`<div class="admin-game-row" data-search="\${safeText(searchText)}">
-            <span>\${safeText(display)} — \${imageMap[name]?"🖼️ صورة مخصصة":"بدون صورة مخصصة"}</span>
-            <button class="secondary-btn" onclick="selectAdminGame('\${encodeURIComponent(name)}')">\${imageMap[name]?"تغيير الصورة":"اختيار"}</button>
-        </div>\`;
+            return `<div class="admin-game-row" data-search="${safeText(searchText)}">
+            <span>${safeText(display)} — ${imageMap[name]?"🖼️ صورة مخصصة":"بدون صورة مخصصة"}</span>
+            <button class="secondary-btn" onclick="selectAdminGame('${encodeURIComponent(name)}')">${imageMap[name]?"تغيير الصورة":"اختيار"}</button>
+        </div>`;
         }).join("");
         filterAdminGameList();
     }catch(e){
