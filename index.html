@@ -2210,7 +2210,7 @@ async function writeCachedGameImages(rows){
 }
 
 function normalizeGameImageKey(value){
-    return String(value||"").trim().replace(/\\.html?$/i,"").replace(/^.*\\//,"").toLowerCase();
+    return String(value||"").trim().replace(/\.html?$/i,"").replace(/^.*\//,"").toLowerCase();
 }
 function applyGameImageRecord(docId,data){
     if(!data || typeof data.image!=="string" || !data.image.trim())return false;
