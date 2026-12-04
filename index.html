@@ -133,7 +133,7 @@ body{
 }
 .game-card:hover{border-color:#00ff66;transform:translateY(-6px);box-shadow:0 12px 24px rgba(0,255,102,.25)}
 .game-thumb{
-    width:100%;height:145px;object-fit:cover;object-position:center;border-radius:12px;
+    display:block;width:100%;height:145px;object-fit:cover;object-position:center;border-radius:12px;
     background:#142414;border:1px solid rgba(0,255,102,.05)
 }
 .game-title{font-size:14px;font-weight:bold;margin-top:10px;color:#e2e8f0;letter-spacing:.5px}
@@ -2266,7 +2266,7 @@ function gameCardHtml(game){
     if(favoriteGames.has(game.name))badges.push("❤️ مفضلة");
     return `<div class="game-card" data-game="${encodeURIComponent(game.name)}" onclick="openGame(decodeURIComponent(this.dataset.game))">
         <div class="game-badges">${badges.filter(b=>b!=="❤️ مفضلة").map(b=>`<span class="game-badge">${b}</span>`).join("")}</div>
-        <img class="game-thumb" loading="eager" fetchpriority="auto" decoding="async" data-game-preview="${encodeURIComponent(game.name)}" data-game-pending="${game.image?"false":"true"}" src="${img}" alt="${title}" onerror="this.onerror=null;this.src=GAME_PLACEHOLDER_IMAGE">
+        <img class="game-thumb" loading="lazy" fetchpriority="low" decoding="async" data-game-preview="${encodeURIComponent(game.name)}" data-game-pending="${game.image?"false":"true"}" src="${img}" alt="${title}" onerror="this.onerror=null;this.src=GAME_PLACEHOLDER_IMAGE">
         <div class="game-title-row">
             <button class="favorite-btn ${favoriteGames.has(game.name)?"active":""}" title="المفضلة" data-game="${encodeURIComponent(game.name)}" onclick="toggleFavorite(this.dataset.game,event)">★</button>
             <div class="game-title">${title}</div>
@@ -2275,8 +2275,11 @@ function gameCardHtml(game){
     </div>`;
 }
 function renderGames(list=catalog){
-    const visible=sortGamesByCategory((list||catalog).filter(g=>g.enabled!==false));
+    // استعادة الكتالوج المحلي تلقائيًا إذا وصل العرض قبل اكتمال التهيئة.
+    if(!Array.isArray(catalog) || !catalog.length) buildBaseCatalog();
     const grid=document.getElementById("main-grid");
+    if(!grid)return;
+    const visible=sortGamesByCategory((list||catalog).filter(g=>g.enabled!==false));
     grid.innerHTML=visible.length?visible.map(game=>gameCardHtml(game)).join(""):'<div class="no-games">لا توجد ألعاب مطابقة 🔎</div>';
     document.getElementById("game-counter").textContent=`عدد الألعاب المعروضة: ${visible.length} | إجمالي الكتالوج: ${catalog.filter(g=>g.enabled!==false).length}`;
     setupLazyGameImages();
@@ -2299,7 +2302,8 @@ function renderHomeSections(){
     const box=document.getElementById("home-sections");if(!box)return;
     const visibleCatalog=catalog.filter(g=>g.enabled!==false);
     const favorites=visibleCatalog.filter(g=>favoriteGames.has(g.name));
-    const most=sortMostPlayed(visibleCatalog).slice(0,8);
+    const played=sortMostPlayed(visibleCatalog);
+    const most=(played.length?played:sortGamesByCategory(visibleCatalog)).slice(0,8);
     const newest=visibleCatalog.filter(g=>g.isNew===true).slice(0,8);
     const section=(title,items,emptyText)=>'<section class="home-section"><div class="section-head"><h3>'+title+'</h3>'+(items.length?'<button onclick="showAllFromSection()">عرض الكل</button>':'')+'</div>'+(items.length?'<div class="section-grid">'+items.map(game=>gameCardHtml(game)).join("")+'</div>':'<div class="empty-section">'+emptyText+'</div>')+'</section>';
     box.innerHTML=section("🔥 الأكثر تشغيلًا لديك",most,"ابدأ بلعب الألعاب، وستظهر هنا الأكثر تشغيلًا على جهازك.")+section("🆕 ألعاب جديدة",newest,"الأدمن يقدر يحدد الألعاب الجديدة من لوحة التحكم.")+section("❤️ المفضلة",favorites,"اضغط ⭐ على أي لعبة لإضافتها للمفضلة.");
