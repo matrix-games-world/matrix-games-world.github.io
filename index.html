@@ -2266,10 +2266,13 @@ setInterval(()=>{
 },45000);
 const GAME_PLACEHOLDER_IMAGE = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#061406"/><stop offset="100%" stop-color="#010301"/></linearGradient></defs><rect width="640" height="360" rx="28" fill="url(#g)"/><rect x="14" y="14" width="612" height="332" rx="24" fill="none" stroke="#00ff66" stroke-width="3" opacity=".7"/><text x="320" y="158" text-anchor="middle" fill="#00ff66" font-size="34" font-family="Arial,sans-serif" font-weight="900">Matrix Games: The World</text><text x="320" y="205" text-anchor="middle" fill="#9bb39b" font-size="18" font-family="Arial,sans-serif">Loading poster…</text></svg>');
 
+function isGeneratedGamePosterImage(value){
+    return typeof value==="string" && /^data:image\/svg\+xml(?:;|,)/i.test(value);
+}
 function imageUrl(name){
     const item = catalog.find(x=>x.name===name);
-    if(item && item.image) return item.image;
-    // اعرض بوسترًا مولدًا فورًا بدل placeholder، ثم استبدله بصورة Firestore الحقيقية عندما تصل.
+    if(item && item.image && !isGeneratedGamePosterImage(item.image)) return item.image;
+    // البوستر المولد مجرد شكل مؤقت، ولا يُعامل كصورة أصلية أو كصورة محمّلة.
     return generatedGamePoster(name,getGameCategory(item||{name}));
 }
 
@@ -2277,7 +2280,7 @@ function applyAllLoadedGameImages(){
     document.querySelectorAll(".game-thumb[data-game-preview]").forEach(img=>{
         const name=decodeURIComponent(img.dataset.gamePreview||"");
         const item=catalog.find(g=>g.name===name);
-        if(item?.image){
+        if(item?.image && !isGeneratedGamePosterImage(item.image)){
             img.src=item.image;
             img.dataset.loaded="1";
             img.removeAttribute("data-game-pending");
@@ -2321,7 +2324,7 @@ async function readCachedGameImages(){
             req.onsuccess=()=>{
                 let count=0;
                 (req.result||[]).forEach(row=>{
-                    if(!row?.name || !row?.image)return;
+                    if(!row?.name || !row?.image || isGeneratedGamePosterImage(row.image))return;
                     const idx=catalog.findIndex(g=>g.name===row.name);
                     if(idx>=0){
                         catalog[idx].image=row.image;
@@ -2357,6 +2360,8 @@ function normalizeGameImageKey(value){
 }
 function applyGameImageRecord(docId,data){
     if(!data || typeof data.image!=="string" || !data.image.trim())return false;
+    // تجاهل البوسترات التجريبية التي أنشأها الموقع؛ نبحث عن الصورة الأصلية بدلًا منها.
+    if(data.imageType==="generated" || data.source==="generated" || isGeneratedGamePosterImage(data.image))return false;
     const recordName=String(data.name||docId||"").trim();
     const candidates=[recordName,docId].map(normalizeGameImageKey).filter(Boolean);
     const game=catalog.find(g=>candidates.includes(normalizeGameImageKey(g.name)));
@@ -2380,7 +2385,8 @@ function applyGameImageRecord(docId,data){
 async function loadSingleGameImage(name){
     if(!db || !name || gameImageLoadsInFlight.has(name) || gameImageLoadsFinished.has(name))return;
     const game=catalog.find(g=>g.name===name);
-    if(game?.image){gameImageLoadsFinished.add(name);return;}
+    if(game?.image && !isGeneratedGamePosterImage(game.image)){gameImageLoadsFinished.add(name);return;}
+    if(game && isGeneratedGamePosterImage(game.image))game.image="";
     gameImageLoadsInFlight.add(name);
     try{
         // fallback: بعض السجلات القديمة قد تكون محفوظة بمعرّف مختلف عن اسم اللعبة.
@@ -3741,7 +3747,7 @@ async function checkAdmin(uid){
     if(!isAdmin) document.getElementById("admin-panel").style.display="none";
     if(isAdmin){
         loadAdminGames();
-        setTimeout(()=>generateMissingGameImages(),700);
+        // لا تنشئ صورًا بديلة تلقائيًا؛ اترك صور الألعاب الأصلية كما هي.
     }
 }
 
