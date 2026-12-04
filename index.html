@@ -706,6 +706,48 @@ iframe{width:100%;height:100%;border:none}
 @media(prefers-reduced-motion:reduce){#shield-ad-slideshow-image,.shield-ad-progress span{transition:none!important}}
 </style>
 
+
+<style id="matrix-mobile-ad-and-game-poster-fix">
+/* Phones: partner ad is a compact horizontal banner above the catalog.
+   Desktop keeps the original right-side placement. */
+@media(max-width:800px){
+ .matrix-home-columns{
+  display:flex!important;flex-direction:column!important;align-items:stretch!important;
+  gap:12px!important;width:100%!important;max-width:100%!important;
+ }
+ #shield-store-ad{
+  order:0!important;position:relative!important;inset:auto!important;
+  width:100%!important;max-width:100%!important;margin:0 0 8px!important;
+  padding:10px 12px!important;grid-column:auto!important;grid-row:auto!important;
+ }
+ .matrix-games-main{order:1!important;width:100%!important;grid-column:auto!important;grid-row:auto!important}
+ #shield-store-ad .shield-ad-link{
+  display:grid!important;grid-template-columns:minmax(0,1fr) minmax(105px,30%)!important;
+  grid-template-areas:"brand visual" "copy visual" "cta visual"!important;
+  column-gap:12px!important;row-gap:5px!important;align-items:center!important;
+ }
+ #shield-store-ad .shield-ad-brand{grid-area:brand!important;margin:0!important;justify-content:flex-start!important;flex-direction:row!important}
+ #shield-store-ad .shield-ad-brand img{width:34px!important;height:34px!important}
+ #shield-store-ad .shield-ad-brand-text strong{font-size:14px!important;letter-spacing:1.5px!important}
+ #shield-store-ad .shield-ad-brand-text span{font-size:7px!important;letter-spacing:1px!important}
+ #shield-store-ad .shield-ad-copy{grid-area:copy!important;margin:0!important}
+ #shield-store-ad .shield-ad-copy h3{font-size:15px!important;line-height:1.35!important;margin:3px 0!important}
+ #shield-store-ad .shield-ad-copy p{font-size:10px!important;line-height:1.45!important}
+ #shield-store-ad .shield-ad-eyebrow{font-size:7px!important}
+ #shield-store-ad .shield-ad-visual{grid-area:visual!important;height:112px!important;min-height:0!important;margin:0!important}
+ #shield-store-ad .shield-ad-chip{font-size:7px!important;padding:3px 5px!important}
+ #shield-store-ad .shield-ad-cta{grid-area:cta!important;padding:8px 10px!important;font-size:10px!important;margin:0!important}
+ #shield-store-ad .shield-ad-benefits{display:none!important}
+}
+@media(max-width:430px){
+ #shield-store-ad{padding:8px!important}
+ #shield-store-ad .shield-ad-link{grid-template-columns:minmax(0,1fr) 96px!important;column-gap:8px!important}
+ #shield-store-ad .shield-ad-visual{height:104px!important}
+ #shield-store-ad .shield-ad-copy h3{font-size:13px!important}
+ #shield-store-ad .shield-ad-copy p{font-size:9px!important}
+}
+</style>
+
 </head>
 
 <body id="top">
@@ -2167,69 +2209,85 @@ async function writeCachedGameImages(rows){
     }
 }
 
+function normalizeGameImageKey(value){
+    return String(value||"").trim().replace(/\\.html?$/i,"").replace(/^.*\\//,"").toLowerCase();
+}
+function applyGameImageRecord(docId,data){
+    if(!data || typeof data.image!=="string" || !data.image.trim())return false;
+    const recordName=String(data.name||docId||"").trim();
+    const candidates=[recordName,docId].map(normalizeGameImageKey).filter(Boolean);
+    const game=catalog.find(g=>candidates.includes(normalizeGameImageKey(g.name)));
+    if(!game)return false;
+    const canonicalName=game.name;
+    game.image=data.image;
+    game.id=docId||game.id;
+    if(data.category)game.category=data.category;
+    if(data.enabled===false)game.enabled=false;
+    if(data.isNew===true)game.isNew=true;
+    if(data.featured===true)game.featured=true;
+    document.querySelectorAll('[data-game-preview]').forEach(img=>{
+        if(normalizeGameImageKey(decodeURIComponent(img.dataset.gamePreview||""))!==normalizeGameImageKey(canonicalName))return;
+        img.src=data.image;
+        img.dataset.loaded="1";
+        img.removeAttribute("data-game-pending");
+    });
+    gameImageLoadsFinished.add(canonicalName);
+    return {name:canonicalName,image:data.image};
+}
 async function loadSingleGameImage(name){
     if(!db || !name || gameImageLoadsInFlight.has(name) || gameImageLoadsFinished.has(name))return;
     const game=catalog.find(g=>g.name===name);
-    if(game?.image){
-        gameImageLoadsFinished.add(name);
-        return;
-    }
-
+    if(game?.image){gameImageLoadsFinished.add(name);return;}
     gameImageLoadsInFlight.add(name);
     try{
-        // صور الأدمن تُحفظ باسم اللعبة نفسه، لذلك لا نحتاج قراءة مجموعة games بالكامل.
+        // fallback: بعض السجلات القديمة قد تكون محفوظة بمعرّف مختلف عن اسم اللعبة.
         const snap=await db.collection("games").doc(name).get();
-        if(!snap.exists){
-            gameImageLoadsFinished.add(name);
-            return;
-        }
-
-        const data=snap.data()||{};
-        if(typeof data.image==="string" && data.image.trim()){
-            const index=catalog.findIndex(g=>g.name===name);
-            if(index>=0){
-                catalog[index]={...catalog[index],...data,id:snap.id,name,image:data.image};
-                document.querySelectorAll('[data-game-preview="'+encodeURIComponent(name)+'"]').forEach(img=>{
-                    img.src=data.image;
-                    img.dataset.loaded="1";
-                    img.removeAttribute("data-game-pending");
-                });
-                void writeCachedGameImages([{name,image:data.image}]);
-            }
+        if(snap.exists){
+            const row=applyGameImageRecord(snap.id,snap.data()||{});
+            if(row)await writeCachedGameImages([row]);
         }
         gameImageLoadsFinished.add(name);
     }catch(e){
         console.warn("Game image failed:",name,e);
-        // يسمح بإعادة المحاولة في زيارة لاحقة إذا انقطع الاتصال.
     }finally{
         gameImageLoadsInFlight.delete(name);
     }
 }
-
 function loadAllGameImagesOnce(){
-    // لا نسحب 300 صورة من Firestore مرة واحدة؛ التحميل يتم عند اقتراب الكارت من الشاشة.
-    setupLazyGameImages();
-    return Promise.resolve();
+    if(!db)return Promise.resolve();
+    if(allGameImagesPromise)return allGameImagesPromise;
+    allGameImagesPromise=(async()=>{
+        try{
+            // استرجاع صور الأدمن من مجموعة Firestore كاملة، ومطابقة حقل name أو document ID.
+            const snap=await db.collection("games").get();
+            const rows=[];
+            snap.forEach(doc=>{
+                const row=applyGameImageRecord(doc.id,doc.data()||{});
+                if(row)rows.push(row);
+            });
+            if(rows.length)await writeCachedGameImages(rows);
+            console.info("Matrix Games: restored "+rows.length+" saved game posters from Firestore.");
+        }catch(e){
+            console.warn("Could not read full game image catalog; using per-game fallback:",e);
+        }
+        setupLazyGameImages();
+    })().catch(e=>{
+        console.warn("Game image catalog:",e);
+        allGameImagesPromise=null;
+    });
+    return allGameImagesPromise;
 }
-
 function setupLazyGameImages(){
     const imgs=[...document.querySelectorAll(".game-thumb[data-game-preview]")];
     if(!imgs.length || !db)return;
-
+    if(gameImageObserver)gameImageObserver.disconnect();
     if(!("IntersectionObserver" in window)){
-        // متصفح قديم: حمّل الصور على دفعات صغيرة بدل استدعاء 300 طلب معًا.
-        let index=0;
-        const pump=()=>{
-            const batch=imgs.slice(index,index+8);
-            index+=8;
-            batch.forEach(img=>void loadSingleGameImage(decodeURIComponent(img.dataset.gamePreview||"")));
-            if(index<imgs.length)setTimeout(pump,250);
-        };
-        pump();
+        imgs.forEach(img=>{
+            const name=decodeURIComponent(img.dataset.gamePreview||"");
+            if(img.dataset.loaded!=="1" && !gameImageLoadsFinished.has(name))void loadSingleGameImage(name);
+        });
         return;
     }
-
-    if(gameImageObserver)gameImageObserver.disconnect();
     gameImageObserver=new IntersectionObserver(entries=>{
         entries.forEach(entry=>{
             if(!entry.isIntersecting)return;
@@ -2238,13 +2296,10 @@ function setupLazyGameImages(){
             if(img.dataset.loaded==="1")return;
             void loadSingleGameImage(decodeURIComponent(img.dataset.gamePreview||""));
         });
-    },{rootMargin:"1000px 0px",threshold:0.01});
-
+    },{rootMargin:"1200px 0px",threshold:0.01});
     imgs.forEach(img=>{
         const name=decodeURIComponent(img.dataset.gamePreview||"");
-        if(!gameImageLoadsFinished.has(name) && !img.dataset.loaded){
-            gameImageObserver.observe(img);
-        }
+        if(img.dataset.loaded!=="1" && !gameImageLoadsFinished.has(name))gameImageObserver.observe(img);
     });
 }
 /* =========================================================
