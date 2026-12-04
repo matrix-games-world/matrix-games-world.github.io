@@ -1876,6 +1876,8 @@ let gameImagesBackgroundReady = false;
 let gameImagesBackgroundTimer = null;
 let allGameImagesPromise = null;
 let imageCacheDbPromise = null;
+const gameImageLoadsInFlight = new Set();
+const gameImageLoadsFinished = new Set();
 const IMAGE_CACHE_DB = "MatrixGamesImageCache";
 const IMAGE_CACHE_STORE = "images";
 let currentUser = null;
@@ -2165,109 +2167,85 @@ async function writeCachedGameImages(rows){
     }
 }
 
-async function loadAllGameImagesOnce(){
-    if(!db)return;
-    if(allGameImagesPromise)return allGameImagesPromise;
-
-    const names=[...new Set(gameFiles)];
-    const updatedRows=new Map();
-
-    function applyImageRecord(docId,data){
-        if(!data || typeof data.image!=="string" || !data.image.trim())return false;
-
-        // Prefer the saved game name; some older records may use a different document ID.
-        const recordName=String(data.name||docId||"");
-        const idx=catalog.findIndex(g=>g.name===recordName || g.name===docId);
-        if(idx<0)return false;
-
-        const canonicalName=catalog[idx].name;
-        catalog[idx]={...catalog[idx],...data,id:docId,name:canonicalName,image:data.image};
-
-        const keys=[canonicalName,docId,recordName].filter(Boolean);
-        keys.forEach(key=>{
-            document.querySelectorAll('[data-game-preview="'+encodeURIComponent(key)+'"]').forEach(img=>{
-                img.src=data.image;
-                img.dataset.loaded="1";
-                img.removeAttribute("data-game-pending");
-            });
-        });
-
-        updatedRows.set(canonicalName,{name:canonicalName,image:data.image});
-        return true;
+async function loadSingleGameImage(name){
+    if(!db || !name || gameImageLoadsInFlight.has(name) || gameImageLoadsFinished.has(name))return;
+    const game=catalog.find(g=>g.name===name);
+    if(game?.image){
+        gameImageLoadsFinished.add(name);
+        return;
     }
 
-    allGameImagesPromise=(async()=>{
-        let usedCollectionQuery=false;
-
-        // First locate all administrator-uploaded game images by their source field
-        // and resolve them by saved name as well as by document ID.
-        try{
-            const snap=await db.collection("games").get();
-            snap.forEach(doc=>applyImageRecord(doc.id,doc.data()||{}));
-            usedCollectionQuery=true;
-        }catch(e){
-            console.warn("Image catalog query failed; using exact document IDs:",e);
+    gameImageLoadsInFlight.add(name);
+    try{
+        // صور الأدمن تُحفظ باسم اللعبة نفسه، لذلك لا نحتاج قراءة مجموعة games بالكامل.
+        const snap=await db.collection("games").doc(name).get();
+        if(!snap.exists){
+            gameImageLoadsFinished.add(name);
+            return;
         }
 
-        // Reuse cached pictures already applied to catalog; only check names still missing an image.
-        const missingNames=names.filter(name=>{
-            const game=catalog.find(g=>g.name===name);
-            return !game?.image;
-        });
-
-        let nextIndex=0;
-        const concurrency=12;
-
-        async function loadOneGameImage(name){
-            try{
-                const snap=await db.collection("games").doc(name).get();
-                if(!snap.exists)return;
-                applyImageRecord(snap.id,snap.data()||{});
-            }catch(e){
-                console.warn("Game image failed:",name,e);
+        const data=snap.data()||{};
+        if(typeof data.image==="string" && data.image.trim()){
+            const index=catalog.findIndex(g=>g.name===name);
+            if(index>=0){
+                catalog[index]={...catalog[index],...data,id:snap.id,name,image:data.image};
+                document.querySelectorAll('[data-game-preview="'+encodeURIComponent(name)+'"]').forEach(img=>{
+                    img.src=data.image;
+                    img.dataset.loaded="1";
+                    img.removeAttribute("data-game-pending");
+                });
+                void writeCachedGameImages([{name,image:data.image}]);
             }
         }
+        gameImageLoadsFinished.add(name);
+    }catch(e){
+        console.warn("Game image failed:",name,e);
+        // يسمح بإعادة المحاولة في زيارة لاحقة إذا انقطع الاتصال.
+    }finally{
+        gameImageLoadsInFlight.delete(name);
+    }
+}
 
-        const worker=async()=>{
-            while(true){
-                const index=nextIndex++;
-                if(index>=missingNames.length)return;
-                await loadOneGameImage(missingNames[index]);
-            }
-        };
-
-        await Promise.all(Array.from({length:concurrency},()=>worker()));
-
-        const rows=[...updatedRows.values()];
-        if(rows.length){
-            try{await writeCachedGameImages(rows);}
-            catch(e){console.warn("Could not cache game images:",e);}
-        }
-
-        applyAllLoadedGameImages();
-
-        const loadedOriginalCount=names.filter(name=>Boolean(catalog.find(g=>g.name===name)?.image)).length;
-        const counter=document.getElementById("game-counter");
-        if(counter){
-            const visibleCount=catalog.filter(g=>g.enabled!==false).length;
-            counter.textContent="عدد الألعاب المعروضة: "+visibleCount+
-                " | إجمالي الكتالوج: "+catalog.length+
-                " | الصور الأصلية المتوفرة: "+loadedOriginalCount+"/"+names.length;
-        }
-
-        if(loadedOriginalCount<names.length){
-            console.info("Matrix Games: "+loadedOriginalCount+" original game images available for "+names.length+" local games.");
-        }
-    })().catch(e=>{
-        console.warn("All game images:",e);
-    });
-
-    return allGameImagesPromise;
+function loadAllGameImagesOnce(){
+    // لا نسحب 300 صورة من Firestore مرة واحدة؛ التحميل يتم عند اقتراب الكارت من الشاشة.
+    setupLazyGameImages();
+    return Promise.resolve();
 }
 
 function setupLazyGameImages(){
-    // تم إلغاء التحميل صورة-بصورة عمدًا.
-    // كل صور الألعاب المحلية تُجلب باستعلام واحد وتظهر دفعة واحدة.
+    const imgs=[...document.querySelectorAll(".game-thumb[data-game-preview]")];
+    if(!imgs.length || !db)return;
+
+    if(!("IntersectionObserver" in window)){
+        // متصفح قديم: حمّل الصور على دفعات صغيرة بدل استدعاء 300 طلب معًا.
+        let index=0;
+        const pump=()=>{
+            const batch=imgs.slice(index,index+8);
+            index+=8;
+            batch.forEach(img=>void loadSingleGameImage(decodeURIComponent(img.dataset.gamePreview||"")));
+            if(index<imgs.length)setTimeout(pump,250);
+        };
+        pump();
+        return;
+    }
+
+    if(gameImageObserver)gameImageObserver.disconnect();
+    gameImageObserver=new IntersectionObserver(entries=>{
+        entries.forEach(entry=>{
+            if(!entry.isIntersecting)return;
+            const img=entry.target;
+            gameImageObserver.unobserve(img);
+            if(img.dataset.loaded==="1")return;
+            void loadSingleGameImage(decodeURIComponent(img.dataset.gamePreview||""));
+        });
+    },{rootMargin:"1000px 0px",threshold:0.01});
+
+    imgs.forEach(img=>{
+        const name=decodeURIComponent(img.dataset.gamePreview||"");
+        if(!gameImageLoadsFinished.has(name) && !img.dataset.loaded){
+            gameImageObserver.observe(img);
+        }
+    });
 }
 /* =========================================================
    4) عرض الألعاب والبحث
@@ -2288,7 +2266,7 @@ function gameCardHtml(game){
     if(favoriteGames.has(game.name))badges.push("❤️ مفضلة");
     return `<div class="game-card" data-game="${encodeURIComponent(game.name)}" onclick="openGame(decodeURIComponent(this.dataset.game))">
         <div class="game-badges">${badges.filter(b=>b!=="❤️ مفضلة").map(b=>`<span class="game-badge">${b}</span>`).join("")}</div>
-        <img class="game-thumb" loading="eager" fetchpriority="high" decoding="async" data-game-preview="${encodeURIComponent(game.name)}" data-game-pending="${game.image?"false":"true"}" src="${img}" alt="${title}" onerror="this.onerror=null;this.src=GAME_PLACEHOLDER_IMAGE">
+        <img class="game-thumb" loading="lazy" fetchpriority="low" decoding="async" data-game-preview="${encodeURIComponent(game.name)}" data-game-pending="${game.image?"false":"true"}" src="${img}" alt="${title}" onerror="this.onerror=null;this.src=GAME_PLACEHOLDER_IMAGE">
         <div class="game-title-row">
             <button class="favorite-btn ${favoriteGames.has(game.name)?"active":""}" title="المفضلة" data-game="${encodeURIComponent(game.name)}" onclick="toggleFavorite(this.dataset.game,event)">★</button>
             <div class="game-title">${title}</div>
