@@ -891,6 +891,39 @@ iframe{width:100%;height:100%;border:none}
   .matrix-games-main .game-card { padding: 6px !important; }
 }
 </style>
+<style id="matrix-mobile-home-section-card-fix">
+@media (max-width:800px){
+  /* Keep newest / popular / favorites cards the same compact size as the main game cards. */
+  #home-sections .home-section{width:100%;max-width:100%;min-width:0;margin:0 0 18px}
+  #home-sections .section-grid{
+    display:grid !important;
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+    gap:10px !important;
+    width:100% !important;
+    max-width:100% !important;
+  }
+  #home-sections .section-grid .game-card{
+    width:100% !important;
+    min-width:0 !important;
+    max-width:100% !important;
+    padding:8px !important;
+    border-radius:13px !important;
+  }
+  #home-sections .section-grid .game-thumb{
+    display:block !important;
+    width:100% !important;
+    height:auto !important;
+    aspect-ratio:4 / 3 !important;
+    object-fit:cover !important;
+  }
+  #home-sections .section-grid .game-title{font-size:12px !important;line-height:1.35 !important}
+  #home-sections .section-grid .game-meta{font-size:10px !important}
+}
+@media(max-width:380px){
+  #home-sections .section-grid{gap:8px !important}
+  #home-sections .section-grid .game-card{padding:6px !important}
+}
+</style>
 </head>
 
 <body id="top">
