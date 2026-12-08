@@ -2361,7 +2361,8 @@ function normalizeGameImageKey(value){
 function applyGameImageRecord(docId,data){
     if(!data || typeof data.image!=="string" || !data.image.trim())return false;
     // تجاهل البوسترات التجريبية التي أنشأها الموقع؛ نبحث عن الصورة الأصلية بدلًا منها.
-    if(data.imageType==="generated" || data.source==="generated" || isGeneratedGamePosterImage(data.image))return false;
+    // بعض الصور الأصلية رُفعت فوق سجلات قديمة كانت مولّدة؛ source=local يعني أن الصورة رُفعت من لوحة الأدمن، حتى لو بقي imageType القديم.
+    if(data.source==="generated" || (data.imageType==="generated" && data.source!=="local") || isGeneratedGamePosterImage(data.image))return false;
     const recordName=String(data.name||docId||"").trim();
     const candidates=[recordName,docId].map(normalizeGameImageKey).filter(Boolean);
     const game=catalog.find(g=>candidates.includes(normalizeGameImageKey(g.name)));
@@ -4326,6 +4327,7 @@ async function uploadSelectedGameImage(){
             name,
             image,
             source:"local",
+            imageType:"uploaded",
             enabled:true,
             updatedAt:firebase.firestore.FieldValue.serverTimestamp(),
             updatedBy:currentUser.uid
