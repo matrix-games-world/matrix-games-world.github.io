@@ -2393,9 +2393,10 @@ function normalizeGameImageKey(value){
 }
 function applyGameImageRecord(docId,data){
     if(!data || typeof data.image!=="string" || !data.image.trim())return false;
-    // تجاهل البوسترات التجريبية التي أنشأها الموقع؛ نبحث عن الصورة الأصلية بدلًا منها.
-    // بعض الصور الأصلية رُفعت فوق سجلات قديمة كانت مولّدة؛ source=local يعني أن الصورة رُفعت من لوحة الأدمن، حتى لو بقي imageType القديم.
-    if(data.source==="generated" || (data.imageType==="generated" && data.source!=="local") || isGeneratedGamePosterImage(data.image))return false;
+    // لا نعتمد على source أو imageType وحدهما؛ قد تكون بياناتهما قديمة
+    // بعد استبدال البوستر بصورة حقيقية من لوحة الأدمن. نرفض فقط SVG
+    // المؤقت الذي ينشئه الموقع، ونقبل الصورة الفعلية مهما كانت العلامات القديمة.
+    if(isGeneratedGamePosterImage(data.image))return false;
     const recordName=String(data.name||docId||"").trim();
     const candidates=[recordName,docId].map(normalizeGameImageKey).filter(Boolean);
     const game=catalog.find(g=>candidates.includes(normalizeGameImageKey(g.name)));
